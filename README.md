@@ -32,7 +32,7 @@ ADMIN_PASSWORD="un-mot-de-passe-long" npm start
 
 ## Déployer sur Dokploy
 
-1. Nouvelle application → source GitHub `Bbondong/belorateur-inscriptions`, build type **Dockerfile**.
+1. Nouvelle application → source GitHub `Bbondong/formule-bel`, build type **Dockerfile**.
 2. Variables d'environnement (voir `.env.example`) — au minimum :
    - `ADMIN_PASSWORD` : mot de passe de l'espace admin (long) ;
    - `SESSION_SECRET` : chaîne aléatoire (`openssl rand -hex 32`).
