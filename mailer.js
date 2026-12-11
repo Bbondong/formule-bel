@@ -18,6 +18,9 @@ if (process.env.SMTP_USER && process.env.SMTP_PASS) {
     port: Number(process.env.SMTP_PORT) || 465,
     secure: (process.env.SMTP_PORT || '465') === '465',
     auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 15000,
   });
   console.log(`[mail] Notifications actives → ${NOTIFY_EMAIL}`);
 } else {

@@ -4,7 +4,7 @@ Application web du **Cabinet de Communication Bel'Orateur** pour enregistrer les
 
 - **Page publique** `/` : affiche, programme, infos pratiques et formulaire d'inscription (mobile d'abord).
 - **Espace admin** `/admin` : protégé par mot de passe, pour contrôler chaque inscription.
-- **Base de données** SQLite (fichier `data/inscriptions.db`), aucune installation externe.
+- **Base de données** : SQLite (fichier `data/inscriptions.db`) sur Dokploy, PostgreSQL sur Vercel (détecté automatiquement via `DATABASE_URL`).
 - **E-mails** (optionnel) : alerte au cabinet à chaque inscription + confirmation à l'inscrit.
 
 ## Espace admin
@@ -30,6 +30,21 @@ ADMIN_PASSWORD="un-mot-de-passe-long" npm start
 # → http://localhost:3000  et  http://localhost:3000/admin
 ```
 
+## Déployer sur Vercel
+
+Vercel ne conserve pas les fichiers : il faut une base PostgreSQL.
+
+1. Importer le dépôt `Bbondong/formule-bel` dans Vercel (framework : *Other*, aucun build).
+2. Dans le projet : **Storage → Create → Neon (Postgres)** et le connecter au projet. Cela ajoute `DATABASE_URL` automatiquement.
+   Sinon, coller l'URL Postgres dans la variable `DATABASE_URL`.
+3. Variables d'environnement (Settings → Environment Variables) :
+   - `ADMIN_PASSWORD` : mot de passe de l'admin ;
+   - `SESSION_SECRET` : **obligatoire** sur Vercel (`openssl rand -hex 32`), sinon la connexion admin ne tient pas d'une requête à l'autre ;
+   - éventuellement `SMTP_USER`, `SMTP_PASS` pour les e-mails.
+4. Redéployer. Les tables sont créées automatiquement au premier accès.
+
+Le formulaire est sur la page d'accueil du domaine, l'admin sur `/admin`.
+
 ## Déployer sur Dokploy
 
 1. Nouvelle application → source GitHub `Bbondong/formule-bel`, build type **Dockerfile**.
@@ -49,7 +64,7 @@ Sans ces variables, l'application fonctionne normalement, simplement sans envoi 
 
 ## Sauvegarde
 
-Toutes les données sont dans `/app/data/inscriptions.db`. Télécharger régulièrement l'export CSV depuis l'admin suffit comme copie de sécurité simple.
+Sur Dokploy, toutes les données sont dans `/app/data/inscriptions.db`. Sur Vercel, elles sont dans la base Neon (sauvegardes gérées par Neon). Télécharger régulièrement l'export CSV depuis l'admin suffit comme copie de sécurité simple.
 
 ---
 Réalisé par [Ben-Tech](https://ben-tech.vercel.app).

@@ -1,15 +1,13 @@
 'use strict';
 
 const path = require('node:path');
-const fs = require('node:fs');
 const crypto = require('node:crypto');
 const express = require('express');
-const { DatabaseSync } = require('node:sqlite');
+const db = require('./db');
 const { sendNotifications, mailEnabled } = require('./mailer');
 
 // ---------- Configuration ----------
 const PORT = Number(process.env.PORT) || 3000;
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_HOURS = Number(process.env.SESSION_HOURS) || 12;
@@ -21,40 +19,12 @@ if (!ADMIN_PASSWORD) {
   console.warn('[!] ADMIN_PASSWORD est court (moins de 10 caractères). Choisissez un mot de passe plus long.');
 }
 if (!process.env.SESSION_SECRET) {
-  console.warn('[i] SESSION_SECRET non défini : un secret temporaire est utilisé (les sessions admin expirent au redémarrage).');
+  console.warn('[i] SESSION_SECRET non défini : un secret temporaire est utilisé. Sur Vercel (plusieurs instances), définissez-le absolument.');
 }
 
-// ---------- Base de données ----------
-fs.mkdirSync(DATA_DIR, { recursive: true });
-const db = new DatabaseSync(path.join(DATA_DIR, 'inscriptions.db'));
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  CREATE TABLE IF NOT EXISTS inscrits (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    nom           TEXT NOT NULL,
-    prenom        TEXT DEFAULT '',
-    sexe          TEXT DEFAULT '',
-    telephone     TEXT NOT NULL,
-    tel_norm      TEXT NOT NULL,
-    email         TEXT NOT NULL,
-    ville         TEXT DEFAULT '',
-    profession    TEXT DEFAULT '',
-    deja_anime    TEXT DEFAULT 'Non',
-    evenement     TEXT DEFAULT '',
-    source        TEXT DEFAULT '',
-    observations  TEXT DEFAULT '',
-    statut        TEXT NOT NULL DEFAULT 'en_attente',
-    mail_controle INTEGER NOT NULL DEFAULT 0,
-    present       INTEGER NOT NULL DEFAULT 0,
-    paye          INTEGER NOT NULL DEFAULT 0,
-    note_admin    TEXT DEFAULT '',
-    origine       TEXT DEFAULT 'formulaire',
-    created_at    TEXT NOT NULL,
-    updated_at    TEXT NOT NULL
-  );
-  CREATE UNIQUE INDEX IF NOT EXISTS ux_email ON inscrits (lower(email));
-  CREATE UNIQUE INDEX IF NOT EXISTS ux_tel   ON inscrits (tel_norm);
-`);
+// Création des tables au premier appel (une seule fois par instance).
+const ready = db.init().then(() => console.log(`[db] ${db.engine} prête`));
+ready.catch((e) => console.error('[db] initialisation impossible :', e.message));
 
 // ---------- Validation ----------
 const STATUTS = ['en_attente', 'confirme', 'refuse'];
@@ -100,12 +70,15 @@ function validate(body, { partial = false } = {}) {
   return { data: r };
 }
 
-function findDuplicate(email, telNorm, excludeId = 0) {
-  return db.prepare(
-    'SELECT id, email, tel_norm FROM inscrits WHERE id != ? AND (lower(email) = ? OR tel_norm = ?) LIMIT 1'
-  ).get(excludeId, email || '', telNorm || '');
+async function findDuplicate(email, telNorm, excludeId = 0) {
+  const rows = await db.all(
+    'SELECT id, email, tel_norm FROM inscrits WHERE id != $1 AND (lower(email) = $2 OR tel_norm = $3) LIMIT 1',
+    [excludeId, email || '', telNorm || '']
+  );
+  return rows[0];
 }
 
+const isUniqueError = (e) => e && (e.code === '23505' || /UNIQUE constraint/i.test(e.message || ''));
 const ref = (id) => 'BO-' + String(id).padStart(4, '0');
 const now = () => new Date().toISOString();
 
@@ -113,19 +86,19 @@ function rowOut(x) {
   return { ...x, ref: ref(x.id), mail_controle: !!x.mail_controle, present: !!x.present, paye: !!x.paye };
 }
 
-// ---------- Limitation simple des requêtes (anti-spam) ----------
+// Relaie les erreurs des routes async vers le gestionnaire d'erreurs d'Express 4.
+const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+// ---------- Limitation simple des requêtes (anti-spam, par instance) ----------
 function rateLimiter(max, windowMs) {
   const hits = new Map();
-  setInterval(() => {
-    const t = Date.now();
-    for (const [k, v] of hits) if (v.reset < t) hits.delete(k);
-  }, windowMs).unref();
   return (req, res, next) => {
     const k = req.ip;
     const t = Date.now();
-    let h = hits.get(k);
-    if (!h || h.reset < t) { h = { n: 0, reset: t + windowMs }; hits.set(k, h); }
-    if (++h.n > max) return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' });
+    if (hits.size > 5000) hits.clear();
+    let x = hits.get(k);
+    if (!x || x.reset < t) { x = { n: 0, reset: t + windowMs }; hits.set(k, x); }
+    if (++x.n > max) return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' });
     next();
   };
 }
@@ -183,26 +156,36 @@ app.use('/api', (req, res, next) => {
 
 app.get('/health', (req, res) => res.json({ ok: true }));
 
+// Attend que la base soit prête avant toute route qui la touche.
+app.use('/api', h(async (req, res, next) => { await ready; next(); }));
+
+const INSERT = `INSERT INTO inscrits
+  (nom, prenom, sexe, telephone, tel_norm, email, ville, profession, deja_anime, evenement, source, observations, origine, created_at, updated_at)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`;
+
 // --- Public : inscription ---
-app.post('/api/inscriptions', rateLimiter(40, 10 * 60e3), (req, res) => {
+app.post('/api/inscriptions', rateLimiter(40, 10 * 60e3), h(async (req, res) => {
   if (clean(req.body.website)) return res.json({ ok: true, ref: 'BO-0000' }); // pot de miel anti-robot
   const { data, error } = validate(req.body);
   if (error) return res.status(400).json({ error });
 
-  if (findDuplicate(data.email, data.tel_norm)) {
+  if (await findDuplicate(data.email, data.tel_norm)) {
     return res.status(409).json({ error: 'Vous êtes déjà inscrit(e) avec cet e-mail ou ce numéro. Contactez le cabinet pour toute modification.' });
   }
   const t = now();
-  const info = db.prepare(`INSERT INTO inscrits
-    (nom, prenom, sexe, telephone, tel_norm, email, ville, profession, deja_anime, evenement, source, observations, origine, created_at, updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'formulaire', ?, ?)`).run(
-    data.nom, data.prenom, data.sexe, data.telephone, data.tel_norm, data.email, data.ville,
-    data.profession, data.deja_anime, data.evenement, data.source, data.observations, t, t
-  );
-  const row = rowOut(db.prepare('SELECT * FROM inscrits WHERE id = ?').get(info.lastInsertRowid));
-  sendNotifications(row).catch((e) => console.error('[mail]', e.message));
+  let row;
+  try {
+    [row] = await db.all(INSERT, [data.nom, data.prenom, data.sexe, data.telephone, data.tel_norm, data.email,
+      data.ville, data.profession, data.deja_anime, data.evenement, data.source, data.observations, 'formulaire', t, t]);
+  } catch (e) {
+    if (isUniqueError(e)) return res.status(409).json({ error: 'Vous êtes déjà inscrit(e) avec cet e-mail ou ce numéro.' });
+    throw e;
+  }
+  row = rowOut(row);
+  // Attendu (et non lancé en arrière-plan) : sur Vercel, la fonction peut être figée après la réponse.
+  await sendNotifications(row).catch((e) => console.error('[mail]', e.message));
   res.status(201).json({ ok: true, ref: row.ref });
-});
+}));
 
 // --- Admin : authentification ---
 app.post('/api/admin/login', rateLimiter(10, 15 * 60e3), (req, res) => {
@@ -219,28 +202,30 @@ app.post('/api/admin/logout', (req, res) => {
 app.get('/api/admin/me', (req, res) => res.json({ admin: isAdmin(req), mail: mailEnabled() }));
 
 // --- Admin : gestion des inscrits ---
-app.get('/api/admin/inscriptions', requireAdmin, (req, res) => {
-  const rows = db.prepare('SELECT * FROM inscrits ORDER BY id DESC').all().map(rowOut);
+app.get('/api/admin/inscriptions', requireAdmin, h(async (req, res) => {
+  const rows = (await db.all('SELECT * FROM inscrits ORDER BY id DESC')).map(rowOut);
   res.json({ inscrits: rows });
-});
+}));
 
-app.post('/api/admin/inscriptions', requireAdmin, (req, res) => {
+app.post('/api/admin/inscriptions', requireAdmin, h(async (req, res) => {
   const { data, error } = validate(req.body);
   if (error) return res.status(400).json({ error });
-  if (findDuplicate(data.email, data.tel_norm)) return res.status(409).json({ error: 'Doublon : cet e-mail ou ce téléphone existe déjà.' });
+  if (await findDuplicate(data.email, data.tel_norm)) return res.status(409).json({ error: 'Doublon : cet e-mail ou ce téléphone existe déjà.' });
   const t = now();
-  const info = db.prepare(`INSERT INTO inscrits
-    (nom, prenom, sexe, telephone, tel_norm, email, ville, profession, deja_anime, evenement, source, observations, origine, created_at, updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'admin', ?, ?)`).run(
-    data.nom, data.prenom, data.sexe, data.telephone, data.tel_norm, data.email, data.ville,
-    data.profession, data.deja_anime, data.evenement, data.source, data.observations, t, t
-  );
-  res.status(201).json({ inscrit: rowOut(db.prepare('SELECT * FROM inscrits WHERE id = ?').get(info.lastInsertRowid)) });
-});
+  let row;
+  try {
+    [row] = await db.all(INSERT, [data.nom, data.prenom, data.sexe, data.telephone, data.tel_norm, data.email,
+      data.ville, data.profession, data.deja_anime, data.evenement, data.source, data.observations, 'admin', t, t]);
+  } catch (e) {
+    if (isUniqueError(e)) return res.status(409).json({ error: 'Doublon : cet e-mail ou ce téléphone existe déjà.' });
+    throw e;
+  }
+  res.status(201).json({ inscrit: rowOut(row) });
+}));
 
-app.patch('/api/admin/inscriptions/:id', requireAdmin, (req, res) => {
+app.patch('/api/admin/inscriptions/:id', requireAdmin, h(async (req, res) => {
   const id = Number(req.params.id);
-  const cur = db.prepare('SELECT * FROM inscrits WHERE id = ?').get(id);
+  const [cur] = await db.all('SELECT * FROM inscrits WHERE id = $1', [id]);
   if (!cur) return res.status(404).json({ error: 'Inscrit introuvable.' });
 
   const { data, error } = validate(req.body, { partial: true });
@@ -254,29 +239,36 @@ app.patch('/api/admin/inscriptions/:id', requireAdmin, (req, res) => {
   if ('note_admin' in req.body) data.note_admin = clean(req.body.note_admin, 1000);
 
   if (data.email || data.tel_norm) {
-    if (findDuplicate(data.email || cur.email, data.tel_norm || cur.tel_norm, id)) {
+    if (await findDuplicate(data.email || cur.email, data.tel_norm || cur.tel_norm, id)) {
       return res.status(409).json({ error: 'Doublon : cet e-mail ou ce téléphone appartient à un autre inscrit.' });
     }
   }
-  const keys = Object.keys(data);
-  if (!keys.length) return res.json({ inscrit: rowOut(cur) });
-  data.updated_at = now();
   const cols = Object.keys(data);
-  db.prepare(`UPDATE inscrits SET ${cols.map((c) => c + ' = ?').join(', ')} WHERE id = ?`).run(...cols.map((c) => data[c]), id);
-  res.json({ inscrit: rowOut(db.prepare('SELECT * FROM inscrits WHERE id = ?').get(id)) });
-});
+  if (!cols.length) return res.json({ inscrit: rowOut(cur) });
+  cols.push('updated_at');
+  data.updated_at = now();
+  const sets = cols.map((c, i) => `${c} = $${i + 1}`).join(', ');
+  let row;
+  try {
+    [row] = await db.all(`UPDATE inscrits SET ${sets} WHERE id = $${cols.length + 1} RETURNING *`, [...cols.map((c) => data[c]), id]);
+  } catch (e) {
+    if (isUniqueError(e)) return res.status(409).json({ error: 'Doublon : cet e-mail ou ce téléphone appartient à un autre inscrit.' });
+    throw e;
+  }
+  res.json({ inscrit: rowOut(row) });
+}));
 
-app.delete('/api/admin/inscriptions/:id', requireAdmin, (req, res) => {
-  const info = db.prepare('DELETE FROM inscrits WHERE id = ?').run(Number(req.params.id));
+app.delete('/api/admin/inscriptions/:id', requireAdmin, h(async (req, res) => {
+  const info = await db.exec('DELETE FROM inscrits WHERE id = $1', [Number(req.params.id)]);
   if (!info.changes) return res.status(404).json({ error: 'Inscrit introuvable.' });
   res.json({ ok: true });
-});
+}));
 
-app.get('/api/admin/export.csv', requireAdmin, (req, res) => {
+app.get('/api/admin/export.csv', requireAdmin, h(async (req, res) => {
   const labels = { en_attente: 'En attente', confirme: 'Confirmé', refuse: 'Refusé' };
   const H = ['Réf', 'Nom', 'Prénom', 'Sexe', 'Téléphone', 'E-mail', 'Commune / Ville', 'Profession', 'A déjà animé',
     'Événement animé', 'Source', 'Observations', 'Statut', 'Mail contrôlé', 'Frais payés', 'Présent', 'Note admin', 'Origine', 'Date inscription'];
-  const rows = db.prepare('SELECT * FROM inscrits ORDER BY id ASC').all().map((x) => [
+  const rows = (await db.all('SELECT * FROM inscrits ORDER BY id ASC')).map((x) => [
     ref(x.id), x.nom, x.prenom, x.sexe, x.telephone, x.email, x.ville, x.profession, x.deja_anime, x.evenement,
     x.source, x.observations, labels[x.statut] || x.statut, x.mail_controle ? 'Oui' : 'Non', x.paye ? 'Oui' : 'Non',
     x.present ? 'Oui' : 'Non', x.note_admin, x.origine, new Date(x.created_at).toLocaleString('fr-FR', { timeZone: 'Africa/Kinshasa' }),
@@ -294,16 +286,22 @@ app.get('/api/admin/export.csv', requireAdmin, (req, res) => {
     'Content-Disposition': `attachment; filename="inscrits-belorateur-${stamp}.csv"`,
   });
   res.send(csv);
-});
+}));
 
 // --- Pages ---
-app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], maxAge: '1h' }));
-app.get(['/admin', '/admin/'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin', 'index.html')));
+// Sur Vercel, public/** est servi par le CDN ; ces routes servent le même contenu en secours.
+const PUBLIC = path.join(__dirname, 'public');
+app.use(express.static(PUBLIC, { extensions: ['html'], maxAge: '1h' }));
+app.get(['/admin', '/admin/'], (req, res) => res.sendFile(path.join(PUBLIC, 'admin', 'index.html')));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Route inconnue.' }));
-app.use((req, res) => res.status(404).sendFile(path.join(__dirname, 'public', 'index.html')));
+app.use((req, res) => res.status(404).sendFile(path.join(PUBLIC, 'index.html')));
 app.use((err, req, res, next) => {
   console.error(err);
   res.status(err.status || 500).json({ error: err.type === 'entity.parse.failed' ? 'Requête invalide.' : 'Erreur serveur.' });
 });
 
-app.listen(PORT, () => console.log(`Bel'Orateur — inscriptions sur http://localhost:${PORT} (admin : /admin)`));
+// Vercel importe l'app (export par défaut) ; en local/Docker, on écoute sur le port.
+module.exports = app;
+if (require.main === module) {
+  app.listen(PORT, () => console.log(`Bel'Orateur — inscriptions sur http://localhost:${PORT} (admin : /admin)`));
+}
