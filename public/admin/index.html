@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Admin – Inscriptions Bel’Orateur</title>
+<meta name="theme-color" content="#0a2a66">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+body{background:#eef2f8}
+.login{min-height:100vh;display:grid;place-items:center;padding:20px;background:linear-gradient(160deg,var(--pri2),var(--pri))}
+.login .card{width:100%;max-width:380px}
+.adm-top .wrap{max-width:1200px}
+main.wrap{max-width:1200px;padding-top:18px;padding-bottom:40px}
+.stats{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;text-align:center;box-shadow:var(--sh);cursor:pointer}
+.stat b{display:block;font:800 24px Montserrat,sans-serif;color:var(--pri)}
+.stat span{font-size:12px;color:var(--mut)}
+.stat.on{outline:2px solid var(--acc)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.tools input{flex:1 1 240px}
+.tools select{width:auto;flex:0 0 auto}
+.tools .btn{padding:10px 14px;font-size:14px}
+.list{display:grid;gap:10px}
+.it{background:var(--card);border:1px solid var(--bd);border-left:5px solid var(--warn);border-radius:12px;padding:14px;box-shadow:var(--sh)}
+.it.confirme{border-left-color:var(--ok)}
+.it.refuse{border-left-color:var(--ko);opacity:.8}
+.it .hd{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+.it h3{font-size:16px}
+.it .ref{font:700 12px Inter;color:var(--mut);margin-right:6px}
+.it .date{font-size:12px;color:var(--mut)}
+.it .m{font-size:14px;color:#2a3d5a;margin-top:4px;word-break:break-word}
+.it .m a{text-decoration:none}
+.it .note{font-size:13px;background:#fff8ec;border-radius:8px;padding:6px 9px;margin-top:8px;color:#7a5410}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.tag{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;border:1px solid var(--bd);color:var(--mut);background:#fff}
+.tag.g{color:var(--ok);border-color:#9fd6b6;background:#effaf3}
+.tag.r{color:var(--ko);border-color:#f0b4ad;background:#fdf1ef}
+.tag.o{color:var(--warn);border-color:#f0d29a;background:#fff8ec}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.acts button{font:600 13px Inter,sans-serif;padding:7px 11px;border-radius:8px;border:1px solid var(--bd);background:#fff;color:var(--tx);cursor:pointer}
+.acts button.on-g{background:var(--ok);border-color:var(--ok);color:#fff}
+.acts button.on-r{background:var(--ko);border-color:var(--ko);color:#fff}
+.acts button.on-b{background:var(--pri);border-color:var(--pri);color:#fff}
+.acts .sep{width:1px;background:var(--bd);margin:0 2px}
+.acts button.del{color:var(--ko)}
+.empty{text-align:center;color:var(--mut);padding:40px}
+dialog{border:0;border-radius:16px;padding:0;width:min(640px,94vw);box-shadow:0 30px 80px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(10,20,40,.55)}
+dialog .card{border:0;box-shadow:none;max-height:88vh;overflow:auto}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0f2240;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
+.toast.show{opacity:1}
+.toast.err{background:var(--ko)}
+.tools input,.tools select{padding:10px 12px;font-size:15px}
+.tools input{flex:1 1 160px}
+@media (max-width:980px){.stats{grid-template-columns:repeat(4,1fr)}}
+@media (max-width:560px){
+  .stats{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
+  .stat{flex:0 0 92px;scroll-snap-align:start;padding:10px 6px}
+  .stat b{font-size:20px}
+  .adm-top a.cta{display:inline-block!important;padding:6px 10px;font-size:13px}
+  .adm-top a.cta[target]{display:none!important}
+  .tools select{flex:1 1 45%}
+  .tools input{flex:1 1 100%}
+}
+</style>
+</head>
+<body>
+
+<!-- Connexion -->
+<div id="loginView" class="login hide">
+  <form class="card" id="loginForm">
+    <div class="brand" style="color:var(--pri2);margin-bottom:10px"><div class="logo">🎙️</div><div>Bel’Orateur<small style="color:var(--mut)">Espace administrateur</small></div></div>
+    <h2 style="font-size:20px">Connexion</h2>
+    <p class="muted">Accès réservé à l’équipe du cabinet.</p>
+    <label for="pw">Mot de passe</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <button class="btn pri" style="width:100%;margin-top:16px" type="submit">Se connecter</button>
+    <div id="loginErr" class="alert err" role="alert"></div>
+  </form>
+</div>
+
+<!-- Tableau de bord -->
+<div id="appView" class="hide">
+  <header class="top adm-top">
+    <div class="wrap">
+      <div class="brand"><div class="logo">🎙️</div><div>Inscriptions<small>Séance d’information · 20 déc. 2026</small></div></div>
+      <div style="display:flex;gap:8px">
+        <a class="cta" href="/" target="_blank" rel="noopener">Voir le formulaire</a>
+        <a class="cta" href="#" id="logout">Déconnexion</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="stats" id="stats"></div>
+    <div class="tools">
+      <input id="q" type="search" placeholder="Rechercher : nom, téléphone, e-mail, réf., commune…">
+      <select id="fStatut"><option value="">Tous statuts</option><option value="en_attente">En attente</option><option value="confirme">Confirmés</option><option value="refuse">Refusés</option></select>
+      <select id="fMail"><option value="">Mail : tous</option><option value="0">Mail à contrôler</option><option value="1">Mail contrôlé</option></select>
+      <select id="fPres"><option value="">Présence : tous</option><option value="1">Présents</option><option value="0">Absents</option></select>
+      <select id="fPaye"><option value="">Frais : tous</option><option value="1">Payés</option><option value="0">Non payés</option></select>
+      <button class="btn acc" id="addBtn">+ Ajouter</button>
+      <a class="btn pri" href="/api/admin/export.csv">Exporter (Excel/CSV)</a>
+      <button class="btn ghost" id="refresh" title="Actualiser">↻</button>
+    </div>
+    <div class="muted" id="count" style="margin-bottom:8px"></div>
+    <div class="list" id="list"></div>
+  </main>
+</div>
+
+<!-- Fenêtre ajout / modification -->
+<dialog id="dlg">
+  <form class="card" id="editForm" method="dialog" novalidate>
+    <h2 id="dlgTitle" style="font-size:19px">Modifier l’inscrit</h2>
+    <input type="hidden" id="e_id">
+    <div class="row">
+      <div><label for="e_nom">Nom et postnom *</label><input id="e_nom"></div>
+      <div><label for="e_prenom">Prénom</label><input id="e_prenom"></div>
+    </div>
+    <div class="row">
+      <div><label for="e_sexe">Sexe</label><select id="e_sexe"><option value="">—</option><option>Homme</option><option>Femme</option></select></div>
+      <div><label for="e_telephone">Téléphone *</label><input id="e_telephone" type="tel"></div>
+    </div>
+    <label for="e_email">E-mail *</label><input id="e_email" type="email">
+    <div class="row">
+      <div><label for="e_ville">Commune / Ville</label><input id="e_ville"></div>
+      <div><label for="e_profession">Profession</label><input id="e_profession"></div>
+    </div>
+    <div class="row">
+      <div><label for="e_deja_anime">A déjà animé ?</label><select id="e_deja_anime"><option>Non</option><option>Oui</option></select></div>
+      <div><label for="e_evenement">Événement</label><input id="e_evenement"></div>
+    </div>
+    <div class="row">
+      <div><label for="e_source">Source</label><select id="e_source"><option value="">—</option><option>Affiche</option><option>WhatsApp</option><option>Facebook</option><option>Instagram</option><option>Bouche-à-oreille</option><option>Autre</option></select></div>
+      <div><label for="e_statut">Statut</label><select id="e_statut"><option value="en_attente">En attente</option><option value="confirme">Confirmé</option><option value="refuse">Refusé</option></select></div>
+    </div>
+    <label for="e_observations">Observations de l’inscrit</label><textarea id="e_observations" rows="2"></textarea>
+    <label for="e_note_admin">Note interne (visible seulement par l’admin)</label><textarea id="e_note_admin" rows="2"></textarea>
+    <div id="dlgErr" class="alert err" role="alert"></div>
+    <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
+      <button class="btn ghost" type="button" id="dlgCancel">Annuler</button>
+      <button class="btn pri" type="button" id="dlgSave">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast"></div>
+
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var D=[],statFilter='';
+  var STAT={en_attente:'En attente',confirme:'Confirmé',refuse:'Refusé'};
+  var FIELDS=['nom','prenom','sexe','telephone','email','ville','profession','deja_anime','evenement','source','statut','observations','note_admin'];
+
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  function toast(t,bad){var e=$('toast');e.textContent=t;e.className='toast show'+(bad?' err':'');clearTimeout(e._t);e._t=setTimeout(function(){e.className='toast'},2600)}
+  function api(url,opt){
+    opt=opt||{};opt.headers={'Content-Type':'application/json'};opt.credentials='same-origin';
+    return fetch(url,opt).then(function(r){return r.json().catch(function(){return{}}).then(function(j){
+      if(r.status===401&&url!=='/api/admin/login'){showLogin();throw new Error(j.error||'Session expirée.')}
+      if(!r.ok)throw new Error(j.error||'Erreur.');return j})})
+  }
+  function showLogin(){$('appView').classList.add('hide');$('loginView').classList.remove('hide');$('pw').focus()}
+  function showApp(){$('loginView').classList.add('hide');$('appView').classList.remove('hide');load()}
+
+  // --- Connexion ---
+  $('loginForm').addEventListener('submit',function(e){
+    e.preventDefault();var err=$('loginErr');err.className='alert err';
+    api('/api/admin/login',{method:'POST',body:JSON.stringify({password:$('pw').value})})
+      .then(function(){$('pw').value='';showApp()})
+      .catch(function(x){err.textContent=x.message;err.className='alert err show'});
+  });
+  $('logout').addEventListener('click',function(e){e.preventDefault();api('/api/admin/logout',{method:'POST',body:'{}'}).finally(showLogin)});
+
+  // --- Données ---
+  function load(){return api('/api/admin/inscriptions').then(function(j){D=j.inscrits;render()}).catch(function(x){toast(x.message,1)})}
+  function patch(id,body,msg){
+    return api('/api/admin/inscriptions/'+id,{method:'PATCH',body:JSON.stringify(body)}).then(function(j){
+      D=D.map(function(x){return x.id===id?j.inscrit:x});render();if(msg)toast(msg);return j}).catch(function(x){toast(x.message,1);throw x})
+  }
+
+  function render(){
+    var c=function(fn){return D.filter(fn).length};
+    var S=[
+      ['','Total',D.length],
+      ['en_attente','En attente',c(function(x){return x.statut==='en_attente'})],
+      ['confirme','Confirmés',c(function(x){return x.statut==='confirme'})],
+      ['refuse','Refusés',c(function(x){return x.statut==='refuse'})],
+      ['mail','Mails contrôlés',c(function(x){return x.mail_controle})],
+      ['paye','Frais payés',c(function(x){return x.paye})],
+      ['present','Présents',c(function(x){return x.present})]
+    ];
+    $('stats').innerHTML=S.map(function(s){return '<div class="stat'+(statFilter===s[0]?' on':'')+'" data-k="'+s[0]+'"><b>'+s[2]+'</b><span>'+s[1]+'</span></div>'}).join('');
+
+    var q=$('q').value.toLowerCase().trim(),fs=$('fStatut').value,fm=$('fMail').value,fp=$('fPres').value,fy=$('fPaye').value;
+    var L=D.filter(function(x){
+      if(q&&[x.ref,x.nom,x.prenom,x.telephone,x.email,x.ville,x.profession,x.note_admin].join(' ').toLowerCase().indexOf(q)<0)return false;
+      if(fs&&x.statut!==fs)return false;
+      if(fm&&String(+x.mail_controle)!==fm)return false;
+      if(fp&&String(+x.present)!==fp)return false;
+      if(fy&&String(+x.paye)!==fy)return false;
+      if(statFilter==='mail'&&!x.mail_controle)return false;
+      if(statFilter==='paye'&&!x.paye)return false;
+      if(statFilter==='present'&&!x.present)return false;
+      if(['en_attente','confirme','refuse'].indexOf(statFilter)>-1&&x.statut!==statFilter)return false;
+      return true});
+    $('count').textContent=L.length+' inscrit'+(L.length>1?'s':'')+' affiché'+(L.length>1?'s':'');
+
+    $('list').innerHTML=L.length?L.map(function(x){
+      var wa=String(x.telephone).replace(/\D/g,'');if(wa.length===10&&wa[0]==='0')wa='243'+wa.slice(1);
+      var d=new Date(x.created_at).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'});
+      return '<div class="it '+x.statut+'" data-id="'+x.id+'">'
+        +'<div class="hd"><h3><span class="ref">'+esc(x.ref)+'</span>'+esc((x.nom+' '+x.prenom).trim())+'</h3><span class="date">'+d+(x.origine==='admin'?' · ajouté par admin':'')+'</span></div>'
+        +'<div class="m">📞 <a href="tel:'+esc(x.telephone)+'">'+esc(x.telephone)+'</a> · <a href="https://wa.me/'+wa+'" target="_blank" rel="noopener">WhatsApp</a> · ✉️ <a href="mailto:'+esc(x.email)+'">'+esc(x.email)+'</a></div>'
+        +'<div class="m">'+esc([x.sexe,x.ville,x.profession,x.source&&('Source : '+x.source)].filter(Boolean).join(' · '))+'</div>'
+        +(x.deja_anime==='Oui'?'<div class="m">🎤 A déjà animé : '+esc(x.evenement||'—')+'</div>':'')
+        +(x.observations?'<div class="m">💬 '+esc(x.observations)+'</div>':'')
+        +(x.note_admin?'<div class="note">📝 '+esc(x.note_admin)+'</div>':'')
+        +'<div class="tags">'
+          +'<span class="tag '+(x.statut==='confirme'?'g':x.statut==='refuse'?'r':'o')+'">'+STAT[x.statut]+'</span>'
+          +'<span class="tag '+(x.mail_controle?'g':'')+'">'+(x.mail_controle?'Mail contrôlé':'Mail à contrôler')+'</span>'
+          +'<span class="tag '+(x.paye?'g':'')+'">'+(x.paye?'Frais payés':'Frais non payés')+'</span>'
+          +'<span class="tag '+(x.present?'g':'')+'">'+(x.present?'Présent':'Absent')+'</span>'
+        +'</div>'
+        +'<div class="acts">'
+          +'<button data-a="statut" data-v="confirme" class="'+(x.statut==='confirme'?'on-g':'')+'">✓ Confirmer</button>'
+          +'<button data-a="statut" data-v="en_attente" class="'+(x.statut==='en_attente'?'on-b':'')+'">En attente</button>'
+          +'<button data-a="statut" data-v="refuse" class="'+(x.statut==='refuse'?'on-r':'')+'">✕ Refuser</button>'
+          +'<span class="sep"></span>'
+          +'<button data-a="mail_controle" class="'+(x.mail_controle?'on-b':'')+'">Mail OK</button>'
+          +'<button data-a="paye" class="'+(x.paye?'on-b':'')+'">5 $ payés</button>'
+          +'<button data-a="present" class="'+(x.present?'on-b':'')+'">Présent</button>'
+          +'<span class="sep"></span>'
+          +'<button data-a="edit">Modifier</button>'
+          +'<button data-a="del" class="del">Supprimer</button>'
+        +'</div></div>'}).join(''):'<div class="card empty">Aucun inscrit pour ces critères.</div>';
+  }
+
+  $('list').addEventListener('click',function(e){
+    var b=e.target.closest('button[data-a]');if(!b)return;
+    var id=+b.closest('.it').dataset.id,x=D.filter(function(y){return y.id===id})[0],a=b.dataset.a;if(!x)return;
+    if(a==='statut')return patch(id,{statut:b.dataset.v},'Statut : '+STAT[b.dataset.v]);
+    if(a==='mail_controle'||a==='paye'||a==='present'){var o={};o[a]=!x[a];return patch(id,o,'Mis à jour')}
+    if(a==='edit')return openDlg(x);
+    if(a==='del'){
+      if(!confirm('Supprimer définitivement '+x.ref+' – '+x.nom+' ?'))return;
+      api('/api/admin/inscriptions/'+id,{method:'DELETE'}).then(function(){D=D.filter(function(y){return y.id!==id});render();toast('Inscrit supprimé')}).catch(function(x){toast(x.message,1)});
+    }
+  });
+  $('stats').addEventListener('click',function(e){var s=e.target.closest('.stat');if(!s)return;statFilter=statFilter===s.dataset.k?'':s.dataset.k;render()});
+  ['q','fStatut','fMail','fPres','fPaye'].forEach(function(i){$(i).addEventListener('input',render)});
+  $('refresh').addEventListener('click',function(){load().then(function(){toast('Liste actualisée')})});
+
+  // --- Fenêtre modification ---
+  function openDlg(x){
+    $('dlgTitle').textContent=x?'Modifier '+x.ref:'Ajouter un inscrit';
+    $('e_id').value=x?x.id:'';$('dlgErr').className='alert err';
+    FIELDS.forEach(function(k){var el=$('e_'+k);el.value=x?(x[k]||''):(el.tagName==='SELECT'?el.options[0].value:'')});
+    $('dlg').showModal();
+  }
+  $('addBtn').addEventListener('click',function(){openDlg(null)});
+  $('dlgCancel').addEventListener('click',function(){$('dlg').close()});
+  $('dlgSave').addEventListener('click',function(){
+    var id=$('e_id').value,body={};FIELDS.forEach(function(k){body[k]=$('e_'+k).value.trim()});
+    var p;
+    if(id)p=patch(+id,body,'Inscrit modifié');
+    else p=api('/api/admin/inscriptions',{method:'POST',body:JSON.stringify(body)}).then(function(j){
+      var extra={};if(body.statut!=='en_attente')extra.statut=body.statut;if(body.note_admin)extra.note_admin=body.note_admin;
+      D.unshift(j.inscrit);
+      return Object.keys(extra).length?patch(j.inscrit.id,extra,'Inscrit ajouté'):(render(),toast('Inscrit ajouté'));
+    });
+    p.then(function(){$('dlg').close()}).catch(function(x){var e=$('dlgErr');e.textContent=x.message;e.className='alert err show'});
+  });
+
+  // --- Démarrage ---
+  api('/api/admin/me').then(function(j){j.admin?showApp():showLogin()}).catch(showLogin);
+})();
+</script>
+</body>
+</html>
