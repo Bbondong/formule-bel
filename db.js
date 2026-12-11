@@ -6,16 +6,22 @@
 const { Pool } = require('pg');
 
 const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
-if (!DATABASE_URL) {
-  throw new Error('DATABASE_URL manquant : renseignez l’URL de votre base PostgreSQL externe.');
-}
+const MISSING = 'DATABASE_URL manquant : ajoutez l’URL de la base PostgreSQL dans les variables d’environnement (Production).';
 
-const isLocal = /localhost|127\.0\.0\.1/.test(DATABASE_URL);
-const pool = new Pool({
-  connectionString: DATABASE_URL,
-  max: 5,
-  ssl: isLocal ? false : { rejectUnauthorized: true },
-});
+// Ne pas planter au chargement : le site doit rester accessible, et l'erreur reste lisible dans les logs.
+let pool = null;
+if (DATABASE_URL) {
+  const isLocal = /localhost|127\.0\.0\.1/.test(DATABASE_URL);
+  pool = new Pool({
+    connectionString: DATABASE_URL,
+    max: 5,
+    ssl: isLocal ? false : { rejectUnauthorized: true },
+  });
+  pool.on('error', (e) => console.error('[db] erreur du pool :', e.message));
+} else {
+  console.error('[db] ' + MISSING);
+}
+const need = () => { if (!pool) throw new Error(MISSING); return pool; };
 
 const TABLE = `
   CREATE TABLE IF NOT EXISTS inscrits (
@@ -43,19 +49,20 @@ const TABLE = `
   )`;
 
 async function init() {
-  await pool.query(TABLE);
-  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS ux_email ON inscrits (lower(email))');
-  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS ux_tel ON inscrits (tel_norm)');
+  const p = need();
+  await p.query(TABLE);
+  await p.query('CREATE UNIQUE INDEX IF NOT EXISTS ux_email ON inscrits (lower(email))');
+  await p.query('CREATE UNIQUE INDEX IF NOT EXISTS ux_tel ON inscrits (tel_norm)');
 }
 
 // Requête qui renvoie les lignes (SELECT, INSERT/UPDATE … RETURNING).
 async function all(sql, params = []) {
-  return (await pool.query(sql, params)).rows;
+  return (await need().query(sql, params)).rows;
 }
 
 // Requête qui renvoie le nombre de lignes modifiées (DELETE).
 async function exec(sql, params = []) {
-  return { changes: (await pool.query(sql, params)).rowCount };
+  return { changes: (await need().query(sql, params)).rowCount };
 }
 
 module.exports = { all, exec, init, engine: 'postgres' };

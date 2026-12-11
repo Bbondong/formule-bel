@@ -23,8 +23,15 @@ if (!process.env.SESSION_SECRET) {
 }
 
 // Création des tables au premier appel (une seule fois par instance).
-const ready = db.init().then(() => console.log(`[db] ${db.engine} prête`));
-ready.catch((e) => console.error('[db] initialisation impossible :', e.message));
+const initDb = () => db.init().then(() => console.log(`[db] ${db.engine} prête`));
+let ready = initDb();
+ready.catch(() => {}); // évite un arrêt du processus ; l'erreur est gérée à la requête
+// Si l'initialisation échoue (base absente ou injoignable), elle est retentée à la requête suivante.
+const ensureReady = () => ready.catch((e) => {
+  console.error('[db] initialisation impossible :', e.message);
+  ready = initDb();
+  return ready;
+});
 
 // ---------- Validation ----------
 const STATUTS = ['en_attente', 'confirme', 'refuse'];
@@ -157,7 +164,7 @@ app.use('/api', (req, res, next) => {
 app.get('/health', (req, res) => res.json({ ok: true }));
 
 // Attend que la base soit prête avant toute route qui la touche.
-app.use('/api', h(async (req, res, next) => { await ready; next(); }));
+app.use('/api', h(async (req, res, next) => { await ensureReady(); next(); }));
 
 const INSERT = `INSERT INTO inscrits
   (nom, prenom, sexe, telephone, tel_norm, email, ville, profession, deja_anime, evenement, source, observations, origine, created_at, updated_at)
@@ -297,6 +304,9 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Route inconnue.' })
 app.use((req, res) => res.status(404).sendFile(path.join(PUBLIC, 'index.html')));
 app.use((err, req, res, next) => {
   console.error(err);
+  if (/DATABASE_URL|ECONNREFUSED|ENOTFOUND|password authentication|does not exist/i.test(err.message || '')) {
+    return res.status(503).json({ error: 'Base de données indisponible. Vérifiez la configuration DATABASE_URL.' });
+  }
   res.status(err.status || 500).json({ error: err.type === 'entity.parse.failed' ? 'Requête invalide.' : 'Erreur serveur.' });
 });
 
